@@ -271,3 +271,7 @@ body[data-theme=dark] dialog input[type=checkbox]{background:#463e56}
 .s-main small{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .s-arrow{color:var(--muted);font-size:18px;flex:none}
 .settings-foot{text-align:center;margin-top:14px}
+.hero .cover{font-size:13.5px;line-height:1.22;padding:10px 9px}
+.hero .cover span{padding:2px 4px;-webkit-line-clamp:3}
+.hero .cover i{font-size:18px}
+.hero .cover small{font-size:7px!important;letter-spacing:.8px;white-space:nowrap;text-overflow:ellipsis;max-width:90%}
