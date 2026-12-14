@@ -195,25 +195,50 @@ export async function setupM67(host,m23,m45){const {$,esc,modal,dlg,toast}=host,
   const remaining=sleepUntil?Math.max(1,Math.ceil((sleepUntil-now())/60000)):0;
   const saved=b().listenPosition;
   const chapter=b().chapters.find(ch=>ch.id===saved?.chapterId);
-  modal('听读与训练',`<div class="training-grid">
+  modal('听读与训练',`<div class="pref-card"><div class="training-grid" style="margin:0">
    <label>训练方式<select id="training" class="search">${options(Object.entries(trainingNames),audioPrefs.training)}</select></label>
    <label>每句遍数<select id="sentenceCount" class="search">${options([1,2,3,4,5].map(n=>[n,n+' 遍']),audioPrefs.count)}</select></label>
    <label>句间停顿<select id="sentenceGap" class="search">${options(Array.from({length:11},(_,i)=>[i,i?i+' 秒':'不停顿']),audioPrefs.gap)}</select></label>
    <label>定时关闭<select id="sleepMinutes" class="search">${remaining?'<option value="-1">剩余 '+remaining+' 分钟</option>':''}${options([[0,'关闭'],[15,'15 分钟'],[30,'30 分钟'],[60,'60 分钟']],remaining?-1:0)}</select></label>
-  </div><p class="hint" id="trainingTip"></p>
-  <label>本书语速 <output id="listenRateOut">${speechRate()}×</output><input id="listenRate" type="range" min="0.5" max="1.75" step="0.05" value="${speechRate()}"></label>
-  <label class="dialogrow">跟随正文<input id="listenFollow" type="checkbox" ${audioPrefs.follow?'checked':''}></label>
-  <label class="dialogrow">无限循环当前句<input id="listenRepeat" type="checkbox" ${audioPrefs.loop?'checked':''}></label>
-  <details open><summary>语音音色与自然度设置</summary><select class="search" aria-label="英语语音" id="listenVoice"><option value="">自动优选最自然语音</option>${voices.map(v=>`<option value="${esc(v.id)}">${esc(v.label)}</option>`).join('')}</select><label class="dialogrow">允许联网语音（优先 Google 神经网络音色）<input id="listenOnline" type="checkbox" ${audioPrefs.online?'checked':''}></label><button type="button" class="item" id="listenPreview">▶ 试听所选音色</button><p class="caption">提示：若本机离线语音较机械，可开启「允许联网语音」并试听带「联网高清」的音色，或在系统「文字转语音设置」下载高清英语语音包。</p></details>
-  <button class="primary" id="listenSave">${player?'保存训练设置':'保存并开始听读'}</button>
+  </div><p class="hint" id="trainingTip" style="margin:10px 0 0"></p></div>
+  <div class="pref-card">
+   <label class="dialogrow"><span>本书语速 <output id="listenRateOut">${speechRate()}×</output></span><input id="listenRate" type="range" min="0.5" max="1.75" step="0.05" value="${speechRate()}"></label>
+   <label class="dialogrow">跟随正文<input id="listenFollow" type="checkbox" ${audioPrefs.follow?'checked':''}></label>
+   <label class="dialogrow">无限循环当前句<input id="listenRepeat" type="checkbox" ${audioPrefs.loop?'checked':''}></label>
+  </div>
+  <div class="pref-card">
+   <div class="sectiontitle" style="margin:0 0 8px"><h2>语音音色与引擎</h2><span class="caption" id="voiceCountBadge">${voices.length} 个可用英语音</span></div>
+   ${host.native&&nativeEngines.length?`<label>语音引擎<select class="search" id="listenEngine">${nativeEngines.map(e=>`<option value="${esc(e.id)}" ${e.id===nativeEngine?'selected':''}>${esc(e.label||e.id)}</option>`).join('')}</select></label>`:''}
+   <label>英语音色<select class="search" aria-label="英语语音" id="listenVoice"><option value="">自动优选最自然语音</option>${voices.map(v=>`<option value="${esc(v.id)}">${esc(v.label)}</option>`).join('')}</select></label>
+   <label class="dialogrow">允许联网语音（优先 Google 高清音色）<input id="listenOnline" type="checkbox" ${audioPrefs.online?'checked':''}></label>
+   <div class="m23-actions" style="margin:6px 0 0"><button type="button" id="listenPreview">▶ 试听所选音色</button>${host.native?'<button type="button" id="openTtsSys">系统语音包设置</button>':''}</div>
+   <p class="caption" style="margin-top:8px">提示：国产手机系统默认语音包通常英语音色较少，可在上方切换 Google 语音引擎，或打开「系统语音包设置」下载高清英语音色。</p>
+  </div>
+  <button class="primary" id="listenSave">${player?'完成':'开始听读'}</button>
   ${chapter?`<button class="item" id="listenResume">继续上次听读 · ${esc(chapter.title)}<br><small>${esc(chapter.text.slice(saved.offset,saved.offset+55))}…</small></button>`:''}
   <button class="item" id="listenHere">从阅读位置开始</button>
-  <p class="caption">暂停后重读本句。播放栏先设 A，再到结束句设 B，两句都包含在循环内。点「点句跳读」后再点正文可跳到对应句。</p>`);
+  <p class="caption">所有设置选择后即时生效。播放栏支持设 A/B 区间复读与「点句跳读」。</p>`,{live:true});
   const tips={normal:'整句连读。可调遍数和每句结束后的停顿。',shadow:'听原句 → 留出与原音等长的跟读时间 → 重听原句。不录音。',blind:'隐藏正文和字幕，可随时显示核对，下一句自动隐藏。',dual:'英文 → 已有中文译文 → 英文。整段译文在段尾播放并重听该段。无译文处只读英文，不调用 AI。需中文语音包。'};
-  $('#training').onchange=()=>$('#trainingTip').textContent=tips[$('#training').value];$('#training').onchange();
+  const commitAudio=async(replayIfPlaying=false)=>{
+   const sleep=+$('#sleepMinutes').value,rate=+$('#listenRate').value;
+   const next={rate:audioPrefs.rate,voice:$('#listenVoice').value,follow:$('#listenFollow').checked,loop:$('#listenRepeat').checked,online:$('#listenOnline').checked,training:$('#training').value,count:+$('#sentenceCount').value,gap:+$('#sentenceGap').value};
+   try{await store.setSetting('audioPrefs',next)}catch(e){toast('保存失败：'+e.message);return}
+   audioPrefs=next;setRate(rate);followSuspended=false;
+   if(player){player.revealed=false;if(next.loop)player.begin=player.end=null}
+   bindRate($('#listenSpeed'));
+   if(sleep>=0)setSleep(sleep);
+   if(replayIfPlaying&&playing())play();else paint();
+  };
+  $('#training').onchange=()=>{$('#trainingTip').textContent=tips[$('#training').value];commitAudio(false)};
+  $('#trainingTip').textContent=tips[$('#training').value];
   $('#listenVoice').value=audioPrefs.voice;
-  $('#listenVoice').onchange=()=>{const v=(host.native?nativeVoices:[]).find(x=>x.id===$('#listenVoice').value);if(v?.online)$('#listenOnline').checked=true};
-  $('#listenRate').oninput=e=>$('#listenRateOut').textContent=e.target.value+'×';
+  $('#listenVoice').onchange=()=>{const v=(host.native?nativeVoices:[]).find(x=>x.id===$('#listenVoice').value);if(v?.online)$('#listenOnline').checked=true;commitAudio(true)};
+  $('#listenEngine')?.addEventListener('change',e=>{host.emit('tts.setEngine',{engine:e.target.value});toast('正在切换语音引擎…')});
+  $('#openTtsSys')?.addEventListener('click',()=>host.emit('tts.openSettings'));
+  $('#sentenceCount').onchange=()=>commitAudio(false);$('#sentenceGap').onchange=()=>commitAudio(false);$('#sleepMinutes').onchange=()=>commitAudio(false);
+  $('#listenFollow').onchange=()=>commitAudio(false);$('#listenRepeat').onchange=()=>commitAudio(false);$('#listenOnline').onchange=()=>commitAudio(true);
+  $('#listenRate').oninput=e=>{$('#listenRateOut').textContent=e.target.value+'×';setRate(+e.target.value);bindRate($('#listenSpeed'))};
+  $('#listenRate').onchange=()=>commitAudio(true);
   $('#listenPreview').onclick=()=>{
    const v=$('#listenVoice').value,on=$('#listenOnline').checked,r=+$('#listenRate').value;
    const sample='In the quiet morning light, every sentence flows naturally.';
@@ -224,24 +249,18 @@ export async function setupM67(host,m23,m45){const {$,esc,modal,dlg,toast}=host,
    }
   };
   const save=async action=>{
-   const sleep=+$('#sleepMinutes').value;
-   const rate=+$('#listenRate').value;
-   const next={rate:audioPrefs.rate,voice:$('#listenVoice').value,follow:$('#listenFollow').checked,loop:$('#listenRepeat').checked,online:$('#listenOnline').checked,training:$('#training').value,count:+$('#sentenceCount').value,gap:+$('#sentenceGap').value};
-   try{await store.setSetting('audioPrefs',next)}catch(e){toast('保存失败：'+e.message);return}
-   audioPrefs=next;setRate(rate);followSuspended=false;
-   if(player){player.revealed=false;if(next.loop)player.begin=player.end=null}
-   bindRate($('#listenSpeed'));dlg.close();
+   await commitAudio(false);
+   dlg.close();
    if(action==='resume')resumeSaved();
    else if(action==='here'||!player)start();
    else if(playing())play();else paint();
-   if(sleep>=0)setSleep(sleep);paint();
   };
   $('#listenSave').onclick=()=>save('apply');$('#listenHere').onclick=()=>save('here');
   $('#listenResume')?.addEventListener('click',()=>save('resume'));
   if(host.native)host.emit('tts.voices');
  }
 
- let nativeVoices=[];window.addEventListener('between-tts-range',e=>{if(e.detail.type==='tts.voices'){nativeVoices=Array.isArray(e.detail.voices)?e.detail.voices:[];let el=$('#listenVoice');if(el){let selected=el.value||audioPrefs.voice;const fmt=v=>{const id=String(v?.name||v?.id||''),region=/^en-us/i.test(id)?'美式英语':/^en-gb/i.test(id)?'英式英语':/^en-au/i.test(id)?'澳式英语':/^en-in/i.test(id)?'印度英语':'英语',code=id.match(/-x-([a-z0-9]+)-/i)?.[1];return `${region} · ${id.endsWith('-language')?'系统基础音':code||id}${v.online?' (联网高清)':' (本地)'}`};el.replaceChildren(new Option('自动优选最自然语音',''),...nativeVoices.map(v=>new Option(fmt(v),v.id)));el.value=selected}}});
+ let nativeVoices=[],nativeEngine='',nativeEngines=[];window.addEventListener('between-tts-range',e=>{if(e.detail.type==='tts.voices'){nativeVoices=Array.isArray(e.detail.voices)?e.detail.voices:[];nativeEngine=e.detail.engine||'';nativeEngines=Array.isArray(e.detail.engines)?e.detail.engines:[];let badge=$('#voiceCountBadge');if(badge)badge.textContent=`${nativeVoices.length} 个可用英语音`;let eng=$('#listenEngine');if(eng&&nativeEngines.length){eng.replaceChildren(...nativeEngines.map(x=>new Option(x.label||x.id,x.id)));eng.value=nativeEngine}let el=$('#listenVoice');if(el){let selected=el.value||audioPrefs.voice;const fmt=v=>{const id=String(v?.name||v?.id||''),region=/^en-us/i.test(id)?'美式英语':/^en-gb/i.test(id)?'英式英语':/^en-au/i.test(id)?'澳式英语':/^en-in/i.test(id)?'印度英语':'英语',code=id.match(/-x-([a-z0-9]+)-/i)?.[1];return `${region} · ${id.endsWith('-language')?'系统基础音':code||id}${v.online?' (联网高清)':' (本地)'}`};el.replaceChildren(new Option('自动优选最自然语音',''),...nativeVoices.map(v=>new Option(fmt(v),v.id)));el.value=selected}}});
  function bindRate(el){
   const rates=[0.5,0.75,0.85,1,1.1,1.25,1.5,1.75];
   if(!rates.includes(speechRate()))rates.push(speechRate());

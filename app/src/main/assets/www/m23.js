@@ -122,11 +122,7 @@ export async function setupM23(host){
   $('#quickSave').onclick=()=>chooseSense('word',result,a,c,true);
   $('#quickKnown').onclick=()=>{chooseSense('word',result,a,c,false);$('#senseState').value='KNOWN'};
  }
- dlg.addEventListener('click',e=>{
-  if(e.target!==dlg||!dlg.classList.contains('quick-word'))return;
-  const r=dlg.getBoundingClientRect();
-  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dlg.close();
- });
+
  function earlierExamples(a){
   const seen=new Set([ctx(a).sentence.trim()]),items=[];
   for(const h of [...data.history].reverse()){

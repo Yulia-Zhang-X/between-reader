@@ -77,6 +77,59 @@ class MainActivity : ComponentActivity() {
         send(JSONObject().put("type",event).put("id",id))
     } }
     private var currentSpeechTitle: String? = null
+    private var ttsEnginePkg: String? = null
+    private var autoSwitchedGoogleTts = false
+    private fun emitTtsVoices() {
+        val engine = tts ?: return
+        val list = JSONArray()
+        engine.voices.orEmpty().filter { it.locale.language == "en" }
+            .sortedWith(compareByDescending<android.speech.tts.Voice> { it.locale == Locale.US }
+                .thenByDescending { it.locale == Locale.UK }
+                .thenByDescending { !it.name.endsWith("-language") }
+                .thenByDescending { it.quality }
+                .thenBy { it.name })
+            .take(200)
+            .forEach { v -> list.put(JSONObject().put("id", v.name).put("name", v.name).put("online", v.isNetworkConnectionRequired).put("quality", v.quality)) }
+        val enginesJson = JSONArray()
+        engine.engines.orEmpty().forEach { info ->
+            enginesJson.put(JSONObject().put("id", info.name).put("label", info.label))
+        }
+        val activeEngine = ttsEnginePkg ?: runCatching { engine.defaultEngine }.getOrNull().orEmpty()
+        send(JSONObject().put("type", "tts.voices").put("voices", list).put("engine", activeEngine).put("engines", enginesJson))
+    }
+    private fun initTts(enginePkg: String? = null) {
+        ttsReady = false
+        tts?.stop()
+        tts?.shutdown()
+        ttsEnginePkg = enginePkg
+        val listener = TextToSpeech.OnInitListener { status ->
+            ttsReady = status == TextToSpeech.SUCCESS
+            if (ttsReady) {
+                tts?.language = Locale.US
+                tts?.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                tts?.setOnUtteranceProgressListener(object: UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) { send(JSONObject().put("type","tts.start").put("id",utteranceId)) }
+                    override fun onDone(utteranceId: String?) { finishSpeech(utteranceId,"tts.done") }
+                    override fun onError(utteranceId: String?) { finishSpeech(utteranceId,"tts.error") }
+                    override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                        send(JSONObject().put("type","tts.range").put("id",utteranceId).put("start",start).put("end",end))
+                    }
+                })
+                val engine = tts
+                if (engine != null && enginePkg == null && !autoSwitchedGoogleTts) {
+                    val enCount = engine.voices.orEmpty().count { it.locale.language == "en" }
+                    val hasGoogle = engine.engines.orEmpty().any { it.name == "com.google.android.tts" }
+                    if (enCount <= 1 && hasGoogle && runCatching { engine.defaultEngine }.getOrNull() != "com.google.android.tts") {
+                        autoSwitchedGoogleTts = true
+                        runOnUiThread { initTts("com.google.android.tts") }
+                        return@OnInitListener
+                    }
+                }
+                runOnUiThread { emitTtsVoices() }
+            }
+        }
+        tts = if (enginePkg.isNullOrBlank()) TextToSpeech(this, listener) else TextToSpeech(this, listener, enginePkg)
+    }
     private fun startSpeech(p: JSONObject, id: String) {
         stopSpeech()
         val text = p.optString("text"); val rate = p.optDouble("rate",1.0)
@@ -167,16 +220,7 @@ class MainActivity : ComponentActivity() {
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
         focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attrs).setWillPauseWhenDucked(true).setOnAudioFocusChangeListener { change -> if (change < 0) stopSpeech(true) }.build()
-        tts = TextToSpeech(this) { status -> ttsReady = status == TextToSpeech.SUCCESS; if (ttsReady) tts?.language = Locale.US }
-        tts?.setAudioAttributes(attrs)
-        tts?.setOnUtteranceProgressListener(object: UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) { send(JSONObject().put("type","tts.start").put("id",utteranceId)) }
-            override fun onDone(utteranceId: String?) { finishSpeech(utteranceId,"tts.done") }
-            override fun onError(utteranceId: String?) { finishSpeech(utteranceId,"tts.error") }
-            override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
-                send(JSONObject().put("type","tts.range").put("id",utteranceId).put("start",start).put("end",end))
-            }
-        })
+        initTts()
         web = WebView(this)
         val assets = WebViewAssetLoader.Builder().addPathHandler("/assets/",WebViewAssetLoader.AssetsPathHandler(this)).build()
         web.settings.apply {
@@ -194,7 +238,16 @@ class MainActivity : ComponentActivity() {
                 if (path.startsWith("/private/")) {
                     val token = path.removePrefix("/private/")
                     val file = pending[token] ?: return blocked()
-                    return try { WebResourceResponse("application/octet-stream",null,FileInputStream(file)) } catch (_:Exception) { blocked() }
+                    return try {
+                        WebResourceResponse(
+                            "application/octet-stream",
+                            null,
+                            200,
+                            "OK",
+                            mapOf("Cache-Control" to "no-store", "Access-Control-Allow-Origin" to origin, "Content-Length" to file.length().toString()),
+                            FileInputStream(file)
+                        )
+                    } catch (_:Exception) { blocked() }
                 }
                 if (!path.startsWith("/assets/www/")) return blocked()
                 return assets.shouldInterceptRequest(uri) ?: blocked()
@@ -232,18 +285,51 @@ class MainActivity : ComponentActivity() {
     }
     private fun blocked() = WebResourceResponse("text/plain","UTF-8",403,"Forbidden",mapOf("Cache-Control" to "no-store"),"Blocked".byteInputStream())
     private fun send(data: JSONObject) { runOnUiThread { if (!isDestroyed && ::web.isInitialized) web.evaluateJavascript("window.BetweenReceive?.(${data.toString()})",null) } }
+    private fun resolveImportName(rawName: String?, mime: String?, file: File): String {
+        val knownExts = setOf("epub", "txt", "html", "htm", "md", "markdown", "fb2", "mobi", "azw3", "azw")
+        val cleaned = rawName?.substringAfterLast('/')?.substringAfterLast('\\')?.trim().orEmpty()
+        val ext = cleaned.substringAfterLast('.', "").lowercase()
+        if (cleaned.isNotEmpty() && ext in knownExts) return cleaned
+        val inferred = when (mime?.lowercase()?.substringBefore(';')?.trim()) {
+            "application/epub+zip" -> "epub"
+            "application/x-mobipocket-ebook", "application/vnd.amazon.mobi8-ebook" -> "azw3"
+            "application/x-fictionbook+xml" -> "fb2"
+            "text/html", "application/xhtml+xml" -> "html"
+            "text/markdown" -> "md"
+            else -> runCatching {
+                val head = ByteArray(128)
+                val n = FileInputStream(file).use { it.read(head) }
+                when {
+                    n >= 4 && head[0] == 0x50.toByte() && head[1] == 0x4B.toByte() -> "epub"
+                    n >= 68 && String(head, 60, 8, Charsets.US_ASCII).let { it == "BOOKMOBI" || it == "TEXtREAd" } -> "mobi"
+                    n > 0 && String(head, 0, n, Charsets.UTF_8).let { it.contains("<FictionBook", ignoreCase = true) } -> "fb2"
+                    n > 0 && String(head, 0, n, Charsets.UTF_8).let { it.contains("<html", ignoreCase = true) || it.contains("<!doctype html", ignoreCase = true) } -> "html"
+                    else -> "txt"
+                }
+            }.getOrDefault("txt")
+        }
+        val base = cleaned.substringBeforeLast('.').ifBlank { "book" }
+        return "$base.$inferred"
+    }
     private fun nextImport() {
         if (activeToken != null || queue.isEmpty()) return
         val uri = queue.removeFirst(); val token = UUID.randomUUID().toString(); activeToken = token
         scope.launch {
             try {
                 val (f,name) = withContext(Dispatchers.IO) {
-                    val name = contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) else null } ?: "book.txt"
+                    val rawName = runCatching {
+                        contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { if(it.moveToFirst()) it.getString(0) else null }
+                    }.getOrNull() ?: uri.lastPathSegment
+                    val mime = runCatching { contentResolver.getType(uri) }.getOrNull()
                     val f = File(incoming,token)
-                    try { contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { out ->
-                        val buffer = ByteArray(65536); var total=0L
-                        while(true){ val n=input.read(buffer); if(n<0)break; total+=n; require(total<=limit){"文件超过 32MB 阶段限制"}; out.write(buffer,0,n) }
-                    } } ?: error("文件不可读"); f to name } catch(e:Exception){f.delete();throw e}
+                    try {
+                        contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { out ->
+                            val buffer = ByteArray(65536); var total=0L
+                            while(true){ val n=input.read(buffer); if(n<0)break; total+=n; require(total<=limit){"文件超过 32MB 阶段限制"}; out.write(buffer,0,n) }
+                        } } ?: error("无法读取所选文件，请从本地文件管理器选择")
+                        require(f.length() > 0L) { "所选文件为空" }
+                        f to resolveImportName(rawName, mime, f)
+                    } catch(e:Exception){f.delete();throw e}
                 }
                 pending[token]=f; send(JSONObject().put("type","library.file").put("token",token).put("name",name))
             } catch(e:Exception){ activeToken=null; send(JSONObject().put("type","library.error").put("message",e.message?:"导入失败")); nextImport() }
@@ -261,17 +347,20 @@ class MainActivity : ComponentActivity() {
             "backup.begin", "backup.chunk", "backup.finish", "backup.abort" -> backupBridge.handle(m.optString("type"),p)
             "ai.complete" -> aiBridge.complete(p)
             "ai.cancel" -> aiBridge.cancel(p.optString("id"))
-            "library.pick" -> if(activeToken==null&&!backupPicking&&backupReadToken==null) picker.launch(arrayOf("*/*"))
+            "library.pick" -> {
+                if(activeToken==null&&!backupPicking&&backupReadToken==null) picker.launch(arrayOf("*/*"))
+                else send(JSONObject().put("type","library.error").put("message","正在处理上一项文件操作，请稍候"))
+            }
             "library.finish" -> {
                 val token=p.optString("token"); if(token!=activeToken)return
-                val f=pending.remove(token) ?: return
+                val f=pending.remove(token) ?: run { activeToken = null; nextImport(); return }
                 val accepted=p.optBoolean("accepted"); val id=p.optString("id")
                 scope.launch {
                     try { withContext(Dispatchers.IO) {
                         if(accepted && id.matches(Regex("[0-9a-f]{64}"))) {
                             val digest=MessageDigest.getInstance("SHA-256"); f.inputStream().use { input -> val b=ByteArray(65536); while(true){val n=input.read(b); if(n<0)break; digest.update(b,0,n)} }
                             val actual=digest.digest().joinToString(""){ "%02x".format(it.toInt() and 255) }
-                            require(actual==id){"文件哈希不一致"}; val dest=File(originals,id); if(!dest.exists()&&!f.renameTo(dest)) error("原文件归档失败")
+                            require(actual==id){"文件哈希不一致"}; val dest=File(originals,id); if(!dest.exists()&&!f.renameTo(dest)) f.copyTo(dest, overwrite = true)
                         }
                     } } catch(e:Exception){send(JSONObject().put("type","library.error").put("message",e.message?:"归档失败"))} finally{f.delete();activeToken=null;nextImport()}
                 }
@@ -286,25 +375,27 @@ class MainActivity : ComponentActivity() {
             }
             "tts.probe" -> startSpeech(JSONObject().put("text",p.optString("text").take(900)).put("rate",p.optDouble("rate",0.9)).put("voice",p.optString("voice")).put("online",p.optBoolean("online",false)),m.optString("requestId"))
             "tts.speak" -> startSpeech(p,p.optString("id"))
-            "tts.voices" -> {
-                val list = JSONArray()
-                tts?.voices.orEmpty().filter { it.locale.language == "en" }
-                    .sortedWith(compareByDescending<android.speech.tts.Voice> { it.locale == Locale.US }
-                        .thenByDescending { it.locale == Locale.UK }
-                        .thenByDescending { !it.name.endsWith("-language") }
-                        .thenByDescending { it.quality }
-                        .thenBy { it.name })
-                    .take(100)
-                    .forEach { v -> list.put(JSONObject().put("id",v.name).put("name",v.name).put("online",v.isNetworkConnectionRequired).put("quality",v.quality)) }
-                send(JSONObject().put("type","tts.voices").put("voices",list))
+            "tts.voices" -> emitTtsVoices()
+            "tts.setEngine" -> {
+                val pkg = p.optString("engine").trim()
+                if (pkg.isNotEmpty() && tts?.engines.orEmpty().any { it.name == pkg }) {
+                    initTts(pkg)
+                }
             }
+            "tts.openSettings" -> runCatching {
+                startActivity(android.content.Intent("com.android.settings.TTS_SETTINGS").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { send(JSONObject().put("type","library.error").put("message","无法打开系统语音设置，请在系统设置中搜索「文字转语音」")) }
             "tts.pause" -> {
                 stopSpeech()
                 if (ListeningService.reader.get() === this) startService(mediaIntent().setAction("paused").putExtra("title", currentSpeechTitle))
             }
             "tts.stop" -> { stopSpeech(); currentSpeechTitle = null; stopService(mediaIntent()) }
-            "app.ready" -> if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-                send(JSONObject().put("type","library.samples"))
+            "app.ready" -> {
+                activeToken = null; queue.clear(); pending.clear()
+                if (ttsReady) emitTtsVoices()
+                if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                    send(JSONObject().put("type","library.samples"))
+                }
             }
             "reader.ready", "location.changed", "selection.changed", "word.tapped" -> Unit
         }
