@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import {practiceStats,smartStages,smartStage,spellingKey} from '../app/src/main/assets/www/learning.js';
+
+const data={senses:[{kind:'word',id:'a',lemma:'reluctant'}],wordProgress:[],reviewLogs:[]};
+const stage=()=>smartStage(smartStages(data).get('reluctant'));
+const seen=at=>data.wordProgress.push({kind:'read',form:'reluctant',at,lastLookup:0});
+const rate=(rating,at)=>data.reviewLogs.push({cardId:'a',at,rating});
+assert.equal(stage(),'full');
+seen(1);
+assert.equal(stage(),'light');
+seen(2);
+assert.equal(stage(),'hidden');
+data.wordProgress[0].lastLookup=3;
+assert.equal(stage(),'full');
+rate(3,4);
+rate(4,5);
+assert.equal(stage(),'hidden');
+rate(1,6);
+rate(1,7);
+assert.equal(practiceStats(data).get('a').difficult,true);
+assert.equal(stage(),'full');
+data.reviewLogs.at(-1).undone=true;
+assert.equal(practiceStats(data).get('a').difficult,false);
+assert.equal(practiceStats(data).get('a').reviews,3);
+assert.equal(spellingKey(' DON’T  '),spellingKey("don't"));
+assert.equal(spellingKey('took … for granted'),spellingKey('took for granted'));
+assert.notEqual(spellingKey('study'),spellingKey('studied'));
+console.log('PASS hint stages, review outcomes, undo and spelling normalization');

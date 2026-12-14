@@ -1,0 +1,14 @@
+# Vocabulary data provenance / 词表来源与授权
+
+`app/src/main/assets/www/advanced-levels.js` contains an adapted selection from the Octanove Vocabulary Profile C1/C2 v1.0, Octanove Labs, published under CC BY-SA 4.0. Source: https://github.com/openlanguageprofiles/olp-en-cefrj/blob/master/octanove-vocabulary-profile-c1c2-1.0.csv (Git blob SHA `3a0505e98c9a6ef92be32466e43de4b7f14683d0`). The lower-level exclusion filter uses CEFR-J Wordlist 1.5 (Yukio Tono, Tokyo University of Foreign Studies), https://github.com/openlanguageprofiles/olp-en-cefrj/blob/master/cefrj-vocabulary-profile-1.5.csv (Git blob SHA `e89799a7f91a8ae5540e722874edf9158ef8685b`). See the upstream README for full attribution and terms: https://github.com/openlanguageprofiles/olp-en-cefrj.
+
+Adaptation: normalize case, split slash variants, retain ASCII single headwords (including hyphens/apostrophes), choose the lowest grade across both sources and retain only C1/C2. The resulting adapted vocabulary dataset is distributed under CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/legalcode . It contains 925 C1 and 889 C2 entries; no Chinese glosses. This license notice applies to the adapted data, not an assertion about the license of the entire application. No endorsement is implied. The 89-item original pilot list in assistance.js contains rough estimates, not official CEFR labels; estimates are used only as fallback. The combined lexicon contains 8,843 entries. CEFR is not a definitive test of an individual's vocabulary, and headword-level filtering does not provide sense-level CEFR.
+
+A1–B2 已按上游词表合并。当前导入支持 CEFR-J CSV 的 headword,pos,CEFR 列、简单 word,level CSV/TSV；导入覆盖内置同名条目。用户人工覆盖优先。未知词保持未知。
+
+The CEFR-J Wordlist Version 1.5, compiled by Yukio Tono, Tokyo University of Foreign Studies. Retrieved by Open Language Profiles from http://www.cefr-j.org/download.html on 1/20/2020. Copyright Tono Laboratory, TUFS. BASIC_LEXICON derives from all rows of the above CEFR-J CSV, normalized to lowercase and split on slash, keeping the lowest grade (7,020 unique entries). Use with attribution as specified in the upstream README. Multiword entries are retained but the single-word classifier does not label them automatically.
+
+The offline dictionary, frequency ranks and INFLECTIONS are extracted from https://github.com/skywind3000/ECDICT (ecdict.csv, MIT, see ECDICT-LICENSE.txt). 19,787 CEFR-J or frequent lowercase words with short bilingual entries, frequency rank from frq or BNC where available, and 22,192 inflection mappings. Dictionary entries are not contextual model outputs.
+
+MOBI/KF8 text extraction uses foliate-js 1.0.1 (https://github.com/johnfactotum/foliate-js), MIT, license in vendor/foliate-js/LICENSE. Local changes reject encrypted and oversized text headers. No third-party book scripts are run.
+

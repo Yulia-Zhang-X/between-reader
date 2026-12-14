@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import {contextFor,validateAI,buildSenseSave,validateMark,MARK_COLORS} from '../app/src/main/assets/www/learning.js';
+import {endpoint,decodeCompletion,AiService} from '../app/src/main/assets/www/ai.js';
+let results=[];const test=(name,f)=>{try{f();results.push({name,pass:true});console.log('PASS',name)}catch(e){results.push({name,pass:false,detail:e.message});console.error('FAIL',name,e.message)}};
+const sentence='She took his kindness for granted.',start=sentence.indexOf('granted'),input={sentence,target:{text:'granted',start,end:start+7}},model={lemma:'grant',pos:'verb',glossZh:'理所当然',senseDescription:'assume without question',sentenceZh:'她认为他的好意理所当然。',confidence:'high',phrases:[{display:'take for granted',glossZh:'认为理所当然',ranges:[{start:4,end:8},{start:22,end:33}]},{display:'bogus',glossZh:'错误',ranges:[{start:99,end:102}]}]};
+test('base URL adds /v1 once',()=>assert.equal(endpoint('https://example.com/'),'https://example.com/v1/chat/completions'));
+test('base URL preserves custom path',()=>assert.equal(endpoint('https://example.com/custom/v1/'),'https://example.com/custom/v1/chat/completions'));
+test('reject HTTP and URL credentials',()=>{assert.throws(()=>endpoint('http://example.com'));assert.throws(()=>endpoint('https://user:pass@example.com'))});
+test('valid range only',()=>{let r=validateAI('LOOKUP',model,input);assert.equal(r.phrases.length,1);assert.equal(r.phrases[0].ranges[0].text,'took')});
+test('malformed lookup missing context sense',()=>assert.throws(()=>validateAI('LOOKUP',{lemma:'charge'},input)));
+test('reject non-object JSON',()=>assert.throws(()=>validateAI('TRANSLATE',[],{text:'hello'})));
+test('strict connection response',()=>assert.throws(()=>validateAI('TEST',{ok:false},{})));
+test('strip JSON fence, keep real usage',()=>{let r=decodeCompletion('TRANSLATE',{choices:[{message:{content:'```json\n{"translation":"你好"}\n```'}}],usage:{total_tokens:12,prompt_tokens:8,completion_tokens:4}},{text:'hi'});assert.equal(r.result.translation,'你好');assert.equal(r.usage.total,12)});
+test('no missing usage invented',()=>assert.equal(decodeCompletion('TRANSLATE',{choices:[{message:{content:'{"translation":"你好"}'}}]},{text:'hi'}).usage,null));
+test('invalid annotation colors rejected',()=>assert.throws(()=>validateMark({anchor:{exact:'word'},style:'highlight',color:'red',note:''})));
+test('empty note highlight valid',()=>assert.ok(validateMark({anchor:{exact:'word'},style:'highlight',color:MARK_COLORS[0],note:''})));
+test('explicit merge requires matching lemma',()=>assert.throws(()=>buildSenseSave({senses:[{id:'1',kind:'word',lemma:'bank'}],existingId:'1',kind:'word',result:{lemma:'charge'},anchor:{exact:'charge'}})));
+test('reject fabricated phrase even with valid ranges',()=>{
+ const r=validateAI('LOOKUP',{...model,lemma:'invented',phrases:[{...model.phrases[0],display:'made up'}]},input);
+ assert.equal(r.lemma,'granted');assert.equal(r.phrases.length,0);
+});
+import {writeFileSync} from 'node:fs';writeFileSync(new URL('./domain_results.json',import.meta.url),JSON.stringify(results,null,2));if(results.some(x=>!x.pass))process.exit(1);

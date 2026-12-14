@@ -1,0 +1,73 @@
+# --- Gradle / Kotlin / IDE 缓存 ---
+.gradle/
+.kotlin/
+**/build/
+.idea/
+*.iml
+*.hprof
+
+# --- Debug / Release 安装包与二进制构建产物 ---
+*.apk
+*.aab
+*.apks
+*.idsig
+*.dex
+
+# --- 密钥、签名证书与本地环境配置（保留 SecretVault.kt 源码本身） ---
+local.properties
+.env
+.env.*
+!*.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+secrets/
+*.secret
+*secret*.json
+*secret*.txt
+*secret*.properties
+*api_key*
+*apikey*
+*credential*
+
+# --- 不上传的开发文档、阶段报告、预览页与参考资料 ---
+HANDOFF_*.md
+M01_*.md
+README_M0*.md
+TEST_REPORT*.md
+Between_M*_preview.html
+reference/
+
+# --- 测试过程产物、真机截图、日志与 JSON 报告（保留测试脚本） ---
+tests/device/
+tests/m01/
+tests/m23/
+tests/m45/
+tests/m67/
+tests/m89/
+tests/m89_persistent/
+tests/m09_logs/
+tests/regression/
+tests/regression_*/
+tests/*_results.json
+tests/**/*.png
+tests/**/*.log
+tests/**/*.exit
+tests/**/exit.txt
+tests/**/results.json
+tests/**/performance.json
+tests/**/TEST_REPORT*.md
+tests/**/*.zip
+*.log
+*.exit
+
+# --- 个人隐私 / 本地临时文件 ---
+private/
+docs/private/
+*.bak
+.DS_Store
+Thumbs.db
+desktop.ini
